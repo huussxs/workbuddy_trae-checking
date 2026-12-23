@@ -1,0 +1,21 @@
+# 历史遗留文件：脚本已不再读写，保留忽略防止误提交
+config.json
+.trae_token_cache.json
+.trae_checkin_state.json
+# Qoder 脚本不写任何本地文件；仅防止其他工具或历史遗留文件误提交
+qoder_pat.txt
+qoder_tokens.json
+qoder_machine_id
+.qoder-cache/
+qoder_umid/
+*.tmp
+
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.log

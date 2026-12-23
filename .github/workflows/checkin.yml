@@ -1,0 +1,81 @@
+name: WorkBuddy + Trae + Qoder Daily Checkin
+
+on:
+  schedule:
+    # GitHub 用 UTC；北京时间 = UTC+8。设多个错峰时段抗定时丢弃（GitHub 高峰常跳过任务）。
+    # 脚本幂等：已签不重领、猫猫在途不重派，多跑几次无副作用。
+    - cron: "17 1 * * *"   # 北京时间 09:17（Qoder 10:00 前零请求，只记未开放）
+    - cron: "7 2 * * *"    # 北京时间 10:07（Qoder 每日活动开窗后的主执行）
+    - cron: "43 4 * * *"   # 北京时间 12:43（备份）
+    - cron: "29 12 * * *"  # 北京时间 20:29（备份）
+  workflow_dispatch:
+
+# 多个 cron 可能被 GitHub 同时触发；排队串行，避免并发重复领取 / 重复派猫猫 / 重复签到
+concurrency:
+  group: workbuddy-trae-checkin
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  checkin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          # 不把 GITHUB_TOKEN 写进 .git/config：后续步骤不需要 git 凭据，
+          # 留着只是给潜在的脚本注入多一个可读的凭据。
+          persist-credentials: false
+
+      # 当日状态文件不入库，用 cache 在多轮 cron 之间传递：
+      # Trae 早班签成功后，后续轮次直接命中缓存零请求返回；日期变了脚本会自动重置。
+      # Qoder 不读写这个缓存，每轮重新查服务端。
+      # key 用「北京时间的日期」而不是 run_id：同一天只落一条缓存，后续轮次命中即用，
+      # post 步骤发现 key 已存在会自动跳过，不会像 run_id 那样每轮堆一条。
+      - name: Cache key (China date)
+        id: cachekey
+        run: echo "date=$(TZ=Asia/Shanghai date +%Y%m%d)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore daily state
+        uses: actions/cache@v5
+        with:
+          path: .trae_checkin_state.json
+          key: checkin-state-${{ steps.cachekey.outputs.date }}
+          restore-keys: |
+            checkin-state-
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      - name: Run checkin
+        env:
+          # WorkBuddy（原有）
+          WORKBUDDY_ACCESS_TOKEN: ${{ secrets.WORKBUDDY_ACCESS_TOKEN }}
+          WORKBUDDY_ACCOUNT_NAME: ${{ secrets.WORKBUDDY_ACCOUNT_NAME }}
+          WORKBUDDY_UID: ${{ secrets.WORKBUDDY_UID }}
+          WORKBUDDY_DOMAIN: ${{ secrets.WORKBUDDY_DOMAIN }}
+          WORKBUDDY_ENTERPRISE_ID: ${{ secrets.WORKBUDDY_ENTERPRISE_ID }}
+          # Trae（必选；只用 accessToken，过期后手动更新 Secret）
+          TRAE_ACCESS_TOKEN: ${{ secrets.TRAE_ACCESS_TOKEN }}
+          TRAE_UID: ${{ secrets.TRAE_UID }}
+          TRAE_DEVICE_ID: ${{ secrets.TRAE_DEVICE_ID }}
+          # Qoder（可选；仅在 Actions 中运行，本地跳过。只填 PAT，不存刷新令牌）
+          QODER_PAT: ${{ secrets.QODER_PAT }}
+          QODER_REGION: ${{ vars.QODER_REGION }}
+          QODER_PAT_EXPIRES_AT: ${{ vars.QODER_PAT_EXPIRES_AT }}
+          # 可选：覆盖设备头。默认按 Windows 客户端填（设备号是在 Windows 注册的），
+          # 留空即用默认值；要改就在 Settings → Variables 里加同名变量。
+          TRAE_DEVICE_TYPE: ${{ vars.TRAE_DEVICE_TYPE }}
+          TRAE_OS_VERSION: ${{ vars.TRAE_OS_VERSION }}
+          # 可选：临期提醒阈值（天）。留空即默认 7，脚本对空串和非法值都会回落到 7。
+          TOKEN_WARN_DAYS: ${{ vars.TOKEN_WARN_DAYS }}
+          # 可选：失败通知 webhook（POST JSON {"text": "..."}，如飞书/企业微信中转）。
+          # 默认只在失败时推送；把 Variables 里的 NOTIFY_ALWAYS 设为 1 则每次都推。
+          NOTIFY_WEBHOOK: ${{ secrets.NOTIFY_WEBHOOK }}
+          NOTIFY_ALWAYS: ${{ vars.NOTIFY_ALWAYS }}
+        run: python checkin.py

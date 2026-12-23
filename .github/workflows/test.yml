@@ -1,0 +1,32 @@
+name: WorkBuddy + Trae + Qoder Daily Checkin tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        # ubuntu-latest（26.04）的 setup-python 已不提供 3.9 构建；脚本仍兼容 3.9+
+        python-version: ["3.10", "3.11", "3.13"]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Syntax check
+        run: python -m py_compile checkin.py tests/test_checkin.py
+      - name: Unit tests
+        run: python -m unittest discover -s tests -v
